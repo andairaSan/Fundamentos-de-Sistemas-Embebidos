@@ -1,0 +1,27 @@
+[Unit]
+Description=Consola retro
+After=systemd-user-sessions.service sound.target
+After=getty@tty1.service
+Conflicts=getty@tty1.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/consola
+Environment=HOME=/home/pi
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games
+RuntimeDirectory=consola
+RuntimeDirectoryPreserve=restart
+ExecStart=/opt/consola/bin/arranque.sh
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.bak
+*.aux
+*.log
+*.out
+*.toc

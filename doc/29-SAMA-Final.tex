@@ -1,0 +1,341 @@
+% =====================================================================
+% PLANTILLA — Reporte individual del proyecto final
+% Fundamentos de Sistemas Embebidos · Consola de videojuegos retro
+%
+% Esta plantilla trae SOLO la estructura y el formato. Todo el contenido
+% (texto, explicaciones, tablas, figuras y citas) lo redactas tú.
+% Los comentarios que empiezan con "%" indican qué debe ir en cada
+% sección; bórralos al terminar.
+%
+% Formato pedido: article, hoja carta, 12 pt, márgenes de 2.5 cm,
+% espaciado sencillo, SIN carátula ni logotipos, folio "Página X de Y"
+% a la derecha, figuras y tablas numeradas con pie, citas estilo IEEE.
+% Compila DOS veces para que el folio muestre el total de páginas.
+% =====================================================================
+\documentclass[12pt,letterpaper]{article}
+
+% ---------- Paquetes ----------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+
+\IfFileExists{spanish.ldf}{\usepackage[spanish,es-tabla]{babel}}{\renewcommand{\figurename}{Figura}\renewcommand{\tablename}{Tabla}\renewcommand{\refname}{Referencias}}
+
+\usepackage{fullpage}                  % plantilla article + fullpage
+\usepackage[margin=2.5cm]{geometry}    % márgenes cuadrados de 2.5 cm (se aplica después de fullpage)
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{lastpage,fancyhdr}
+\usepackage{tikz}\usetikzlibrary{shapes,arrows,positioning}
+\usepackage{hyperref}                  % enlaces activos (video y repositorio)
+\usepackage{array}
+
+\hypersetup{colorlinks=true, linkcolor=blue, urlcolor=blue, citecolor=blue}
+
+% ---------- Folio: "Página X de Y" al pie, a la derecha ----------
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\rfoot{Página \thepage\ de \pageref{LastPage}}
+
+% ---------- Código (fuente monoespaciada, alineado a la izquierda) ----------
+\AtBeginDocument{\renewcommand{\lstlistingname}{Código}}
+\lstset{
+    language=Python,
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue}\bfseries,
+    commentstyle=\color{gray}\itshape,
+    stringstyle=\color{teal},
+    showstringspaces=false,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    numbersep=6pt,
+    frame=leftline,
+    breaklines=true,
+    literate={á}{{\'a}}1 {é}{{\'e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {ú}{{\'u}}1 {ñ}{{\~n}}1 {Á}{{\'A}}1 {É}{{\'E}}1 {Í}{{\'I}}1 {Ó}{{\'O}}1 {Ú}{{\'U}}1 {°}{{\textdegree}}1
+}
+
+\begin{document}
+
+\begin{center}
+{\Large \textbf{Proyecto final}}\\[0.2cm]
+{\Large \textbf{Consola de videojuegos retro en Raspberry Pi}}\\[0.3cm]
+{\large Fundamentos de Sistemas Embebidos}\\[0.3cm]
+{\large \textbf{Ariadna Osiris Sánchez Meza}}\\[0.2cm]
+{\large 2026}
+\end{center}
+
+\section{Introducción y objetivo}
+Una consola de videojuegos retro es un sistema embebido ya que es un equipo con una sola función que arranca solo al conectarse a la corriente, se maneja sin teclado ni ratón y que se apaga desde el mismo control. Este proyecto construye una consola de ese tipo sobre una Raspberry Pi 3 Modelo B. Emula juegos de NES, SNE y se controla únicamente con un gamepad Xbox One.
+
+El objetivo es que al encender la tarjeta aparezcan una introducción en video y un menú navegable con el gamepad desde el cual se lanza el emulador, se regresa al menú y se apaga el equipo de forma segura. El trabajo se dividió en dos partes; la Parte 1: desarrollada por Ariadna Sánchez  que abarca el arranque del sistema, la introducción, el menú principal, el lanzamiento de los emuladores, los atajos globales del gamepad y la integración de los servicios. La Parte 2: a cargo de Luis Zuñiga, abarca la importación automática de ROMs, fotos y videos desde una memoria USB, y un modo kiosko de fotos y videos. Este reporte se centra en la Parte 1 y describe la Parte 2 en los puntos donde ambas se integran.
+
+\section{Antecedentes}
+\subsection{Sistemas embebidos y la Raspberry Pi 3B}
+Un sistema embebido es un sistema dedicado a una función específica, la Raspberry Pi 3 Modelo B integra un procesador Broadcom BCM2837 de cuatro núcleos ARM Cortex-A53 a 1.2 GHz, 1 GB de memoria RAM, cuatro puertos USB 2.0, salida HDMI, salida de audio de 3.5 mm y ranura microSD para el sistema de archivos \cite{rpi3}. Esos recursos bastan para emular consolas de 8 y 16 bits y de 32 bits en el caso de la GBA.
+
+\subsection{Emulación}
+Un emulador reproduce por software el comportamiento de una consola de modo que un ROM que es la copia del contenido de un cartucho se ejecuta sin el equipo original. Mednafen es un emulador multisistema que corre desde la línea de comandos y puede abrir los ROMs de NES, SNES y GBA con una sola herramienta \cite{mednafen}, lo que permitió usar un único emulador para las tres consolas del proyecto.
+
+\subsection{Entrada de dispositivos en Linux}
+El kernel de Linux expone los dispositivos de entrada mediante la interfaz \emph{evdev} donde cada botón se reporta como un evento con un código. La especificación del gamepad en Linux define códigos estándar entre ellos \texttt{BTN\_SOUTH} para el botón A y \texttt{BTN\_MODE} para el botón central del control \cite{gamepad}. La biblioteca \texttt{python-evdev} permite leer esos eventos desde Python \cite{evdev} y game ofrece su propio módulo de joystick basado en SDL para leer botones, ejes y cruceta \cite{pygame}.
+
+\subsection{Salida de video sin escritorio}
+Raspberry Pi OS Lite no incluye entorno gráfico por eso es que la pantalla se maneja directamente con el subsistema KMS/DRM del kernel que permite que un solo proceso a la vez controle la salida de video \cite{drm}. Pygame puede dibujar sobre ese subsistema con el controlador de video \texttt{kmsdrm} de SDL y el reproductor mpv puede mostrar video con la salida \texttt{drm} \cite{mpv}. Como solo un proceso puede ser el dueño de la pantalla el menú debe liberarla antes de lanzar el emulador y recuperarla cuando se cierra.
+
+\subsection{Arranque y servicios}
+Systemd es el administrador de servicios de la distribución, entonces una unidad de tipo \emph{service} indica qué programa ejecutar con qué entorno, si debe reiniciarse en caso de falla y con qué otras unidades entra en conflicto \cite{systemd} esto permite iniciar la consola al encender la tarjeta sin que el usuario inicie sesión.
+
+\subsection{Señales de Unix}
+\texttt{SIGTERM} solicita que un proceso termine de forma ordenada, \texttt{SIGKILL} lo termina de inmediato y \texttt{SIGUSR1} y \texttt{SIGUSR2} quedan a disposición de la aplicación \cite{signal}. Entonces en el proyecto las señales de usuario sirven para que los procesos de la Parte 2 avisen al menú que debe actualizar su contenido.
+
+\section{Lista de materiales}
+\begin{table}[H]
+\centering
+\caption{Materiales utilizados.}
+\label{tab:materiales}
+\begin{tabular}{l c}
+\toprule
+\textbf{Componente} & \textbf{Cantidad} \\
+\midrule
+Raspberry Pi 3 Modelo B & 1  \\
+Tarjeta microSD con Raspberry Pi OS Lite & 1  \\
+Fuente de alimentación de 5 V con conector micro USB & 1  \\
+Gamepad Xbox One (modelo 1708) conectado por USB & 1  \\
+Monitor con entrada HDMI y cable HDMI & 1 \\
+Altavoces activos de escritorio & 1  \\
+Memoria USB con ROMs, fotos y videos (Parte 2) & 1  \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Descripción de la tarjeta y de los componentes}
+La Raspberry Pi 3B tiene en una sola placa el procesador, la memoria y los puertos. El sistema operativo y los juegos están dentro de la tarjeta microSD, el video y el audio salen por el puerto HDMI y los cuatro puertos USB conectan el gamepad y la memoria con ROMs \cite{rpi3}, la salida de audio se utiliza tanto en la introducción como dentro de los juegos.
+
+El gamepad Xbox One se conecta por cable USB y el kernel lo reconoce como un dispositivo de entrada estándar así que sus botones llegan como eventos evdev y Pygame los numera de forma distinta. El menú usa los números de botón de Pygame (A, B, LB, RB, Select y Menú), mientras que el atajo global lee directamente el código \texttt{BTN\_MODE} del botón con el logotipo de Xbox. Se separaron así porque el menú solo recibe eventos cuando está activo, mientras que el atajo debe funcionar incluso cuando el emulador tiene la pantalla. La memoria USB contiene los ROMs, las fotos y los videos que la Parte 2 copia al almacenamiento de la consola cuando se inserta.
+
+\section{Cuidados y riesgos}
+\begin{itemize}
+\item \textbf{Descargas electrostáticas.} La tarjeta y la microSD deben manipularse por los bordes y sobre una superficie sin carga estática.
+\item \textbf{Alimentación.} Una fuente con menos corriente de la necesaria provoca reinicios y fallas en la lectura del USB. Se debe usar una fuente de 5 V.
+\item \textbf{Temperatura.} Durante la emulación el procesador trabaja con carga alta. La tarjeta debe quedar en un lugar ventilado.
+\item \textbf{Apagado seguro.} Cortar la corriente con el sistema en escritura puede dañar el sistema de archivos de la microSD. Por eso la consola ofrece apagado desde el control y el sistema de archivos se configuró con reparación automática al arrancar (\texttt{fsck.repair=yes}).
+\item \textbf{Contenido legal.} Los ROMs incluidos son juegos \emph{homebrew} de distribución libre.
+\end{itemize}
+
+\section{Configuración de la tarjeta}
+La tarjeta usa Raspberry Pi OS Lite así que los programas se instalan en \texttt{/opt/consola} con las carpetas \texttt{src} (código), \texttt{roms} (una carpeta por sistema: \texttt{nes}, \texttt{snes}, \texttt{gba}) y \texttt{assets} (logotipo y video de introducción). Los paquetes principales son Mednafen, Pygame, \texttt{python-evdev}, mpv y ffmpeg que se usó para generar el video de la introducción.
+
+\subsection{Arranque}
+Para que el usuario vea solo la introducción y el menú, se modificaron los archivos de arranque; en \texttt{cmdline.txt} se agregaron \texttt{quiet}, \texttt{loglevel=0}, \texttt{logo.nologo} y \texttt{vt.global\_cursor\_default=0}, y la consola de texto se movió a \texttt{tty3} (\texttt{console=tty3}). En \texttt{config.txt} se desactivó la pantalla de arranque con \texttt{disable\_splash=1} \cite{rpiconfig} con esto no aparecen mensajes del kernel, logotipos ni cursor.
+
+\subsection{Servicio de systemd}
+La consola se inicia desde la unidad \texttt{consola.service} y sus directivas son:
+\begin{itemize}
+\item \texttt{RuntimeDirectory=consola}: systemd crea \texttt{/run/consola} con los permisos adecuados, esa carpeta guarda los archivos de estado compartidos entre procesos.
+\item \texttt{Conflicts=getty@tty1.service}: evita que la terminal de inicio de sesión ocupe la pantalla.
+\item \texttt{StandardInput=tty} y \texttt{StandardOutput=journal}: el servicio recibe la terminal y su salida se guarda en el diario del sistema en lugar de mostrarse en pantalla.
+\item \texttt{Environment}: define \texttt{HOME} y un \texttt{PATH} que incluye \texttt{/usr/games} Debian instala Mednafen.
+\item \texttt{Restart=on-failure}: si el menú se cierra por un error systemd lo vuelve a iniciar.
+\end{itemize}
+
+\section{Desarrollo}
+\subsection{Módulo 1: arranque e introducción (\texttt{arranque.sh})}
+Aquí es el punto de entrada del servicio: primero espera a que exista un dispositivo de video en \texttt{/dev/dri} porque iniciar mpv antes provoca un error de pantalla, después reproduce la introducción con un límite de tiempo de modo que si el video falla el menú se inicia de todas formas, después lanza en segundo plano los dos vigilantes (atajos del gamepad e importador USB) cada uno dentro de un ciclo que lo reinicia si se cae y por último se ejecuta el menú con \texttt{exec} que sustituye al guion por el menú como proceso principal del servicio.
+
+\begin{lstlisting}[language=bash,caption={Fragmento de \texttt{arranque.sh}: espera de pantalla, introducción y arranque del menú.},label=cod:arranque]
+for i in $(seq 1 50); do
+    compgen -G "/dev/dri/card*" > /dev/null && break
+    sleep 0.2
+done
+
+timeout 10 mpv --no-terminal --really-quiet --ao=alsa --vo=drm --fs "$INTRO" \
+    || echo "La intro terminó con código $?"
+
+( while true; do python3 "$RAIZ/src/atajos.py"; sleep 1; done ) &
+
+exec python3 "$RAIZ/src/main.py"
+\end{lstlisting}
+
+\subsection{Módulo 2: menú principal (\texttt{main.py} y \texttt{ui.py})}
+El menú está escrito con Pygame sobre el controlador \texttt{kmsdrm}, muestra una pestaña por sistema (NES, SNES, GBA) y la lista de juegos de la carpeta correspondiente. La cruceta y la palanca izquierda se combinan en una sola dirección con una zona muerta para evitar movimientos falsos y con repetición automática al mantener presionado así que se puede recorrer una lista larga sin soltar el control. LB y RB cambian de consola, A lanza el juego, Select abre el modo kiosko de la Parte 2 y Menú abre el diálogo de apagado. Si pasan 60 segundos sin nada de actividad el menú inicia el modo kiosko por sí mismo. Las funciones de dibujo están separadas en \texttt{ui.py} y la pantalla de aviso de la Parte 2 las reutiliza para mantener una apariencia bonita. Las medidas se escalan según la altura de la pantalla así que la interfaz se ve igual en distintos tamaños (resoluciones).
+
+\begin{lstlisting}[caption={Lectura combinada de cruceta y palanca en \texttt{main.py}.},label=cod:direccion]
+def direccion(self):
+    dx = dy = 0
+    for j in self.joys.values():
+        if j.get_numhats() > 0:
+            hx, hy = j.get_hat(0)
+            dx += hx
+            dy -= hy
+        if j.get_numaxes() >= 2:
+            ax, ay = j.get_axis(0), j.get_axis(1)
+            if abs(ax) > ZONA_MUERTA:
+                dx += 1 if ax > 0 else -1
+            if abs(ay) > ZONA_MUERTA:
+                dy += 1 if ay > 0 else -1
+    return max(-1, min(1, dx)), max(-1, min(1, dy))
+\end{lstlisting}
+
+Al iniciar un juego el menú escribe \texttt{jugando} en el archivo de estado, libera la pantalla con \texttt{pygame.display.quit()}, abre Mednafen como proceso hijo y guarda su identificador en \texttt{emulador.pid}, después cuando Mednafen termina el menú borra ese archivo, escribe \texttt{menu} en el estado y recupera la pantalla. Como el emulador puede tardar en liberar el dispositivo DRM la recuperación se intenta hasta 25 veces con pausas de 0.2 s así el menú fija \texttt{HOME=/opt/consola} para que Mednafen guarde siempre en la misma carpeta sus configuraciones y sus estados para guardar.
+
+\subsection{Módulo 3: atajos del gamepad (\texttt{atajos.py})}
+Mednafen y el menú no comparten un botón para salir por eso se creó un proceso independiente que lee directamente el dispositivo evdev del gamepad y vigila el botón central de Xbox (\texttt{BTN\_MODE}) para que en una pulsación corta de menos de 1 s, mientras el estado es \texttt{jugando}, se envía \texttt{SIGTERM} al emulador y la consola regresa al menú. Mientras que una pulsación de 3 s o más cierra el emulador y ejecuta \texttt{systemctl poweroff}, si el emulador no se cierra en 3 s se le envía \texttt{SIGKILL}. El programa busca el gamepad entre todos los dispositivos de entrada por \texttt{BTN\_SOUTH} y \texttt{BTN\_MODE} no por su nombre y se reconecta si el control se desconecta. Incluye una bandera \texttt{--prueba} que evita apagar la tarjeta durante las pruebas.
+
+\begin{lstlisting}[caption={Cierre del emulador desde \texttt{atajos.py}.},label=cod:atajos]
+def cerrar_emulador():
+    pid = leer(RUTA_PID)
+    if pid.isdigit():
+        try:
+            os.kill(int(pid), signal.SIGTERM)
+        except ProcessLookupError:
+            subprocess.run(["pkill", "-TERM", "-x", "mednafen"])
+    else:
+        subprocess.run(["pkill", "-TERM", "-x", "mednafen"])
+    for _ in range(30):
+        time.sleep(0.1)
+        if subprocess.run(["pgrep", "-x", "mednafen"],
+                          capture_output=True).returncode != 0:
+            return
+    subprocess.run(["pkill", "-KILL", "-x", "mednafen"])
+\end{lstlisting}
+
+\section{Integración}
+Los procesos de la consola no se comunican por llamadas directas sino por una relación de archivos y señales en \texttt{/run/consola} que es un sistema de archivos en memoria que se vacía en cada arranque (Tabla~\ref{tab:contrato}), así cada proceso es independiente y si uno falla, los demás siguen funcionando.
+
+\begin{table}[H]
+\centering
+\footnotesize 
+\caption{Contrato de integración entre los módulos.}
+\label{tab:contrato}
+\begin{tabular}{l l} 
+\toprule
+\multicolumn{1}{c}{\textbf{Elemento}} & \multicolumn{1}{c}{\textbf{Función}} \\ % <--- Centra solo los títulos
+\midrule
+\texttt{estado} & Contiene \texttt{menu}, \texttt{jugando}, \texttt{kiosko} o \texttt{apagando} y lo lee \texttt{atajos.py}. \\
+\texttt{emulador.pid} & Identificador de Mednafen lo usa \texttt{atajos.py} para cerrarlo. \\
+\texttt{menu.pid} & Identificador del menú y lo usa la parte 2 para enviarle señales. \\
+\texttt{usb\_resumen.json} & Resumen de lo importado desde la USB y lo muestra el menú. \\
+\texttt{SIGUSR1} & El menú vuelve a leer las carpetas de ROMs. \\
+\texttt{SIGUSR2} & El menú muestra el aviso de importación terminada. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=0.9cm and 1.2cm,
+  caja/.style={draw, rounded corners, align=center, minimum width=3.2cm, minimum height=0.9cm, font=\small},
+  flecha/.style={-latex, thick}]
+\node[caja] (sd) {systemd\\\texttt{consola.service}};
+\node[caja, below=of sd] (arr) {\texttt{arranque.sh}};
+\node[caja, below left=1.1cm and 1.0cm of arr] (atj) {\texttt{atajos.py}\\(gamepad)};
+\node[caja, below=1.1cm of arr] (menu) {\texttt{main.py}\\(menú Pygame)};
+\node[caja, below right=1.1cm and 1.0cm of arr] (usb) {\texttt{usb\_roms.py}\\(Parte 2)};
+\node[caja, below=of menu] (med) {Mednafen\\(emulador)};
+\draw[flecha] (sd) -- (arr);
+\draw[flecha] (arr) -- node[left,font=\scriptsize]{segundo plano} (atj);
+\draw[flecha] (arr) -- node[right,font=\scriptsize]{exec} (menu);
+\draw[flecha] (arr) -- node[right,font=\scriptsize]{segundo plano} (usb);
+\draw[flecha] (menu) -- node[right,font=\scriptsize]{lanza} (med);
+\draw[flecha, dashed] (atj.south) |- node[pos=0.25,left,font=\scriptsize]{\texttt{SIGTERM}} (med.west);
+\draw[flecha, dashed] (usb.west) -- node[above,font=\scriptsize]{\texttt{SIGUSR}} (menu.east);
+\end{tikzpicture}
+\caption{Diagrama de integración del sistema (las líneas punteadas son señales).}
+\label{fig:integracion}
+\end{figure}
+
+La secuencia es así: al encender la tarjeta systemd inicia \texttt{consola.service} entonces el servicio ejecuta \texttt{arranque.sh}, este muestra la introducción, inicia los dos vigilantes y reemplaza su proceso por el menú así el usuario elige un juego, el menú lanza Mednafen y la pulsación corta del botón Xbox cierra el emulador y regresa al menú y la pulsación larga apaga la consola.
+
+\section{Resultados experimentales}
+Se verificó cada requisito del proyecto en la tarjeta real y no solo en pruebas aisladas. Los resultados se resumen en la Tabla~\ref{tab:pruebas}.
+
+\begin{table}[H]
+\centering
+\renewcommand{\arraystretch}{1.4} % <--- Aumenta el espacio vertical entre filas (1.0 es el valor por defecto)
+\caption{Pruebas realizadas.}
+\label{tab:pruebas}
+\begin{tabular}{p{0.28\textwidth} p{0.4\textwidth} c}
+\toprule
+\multicolumn{1}{c}{\textbf{Requisito}} & \multicolumn{1}{c}{\textbf{Prueba}} & \textbf{Resultado} \\
+\midrule
+Arranque automático & Se enciende la tarjeta sin teclado ni ratón y comprueba que aparece el menú, se repitió tres reinicios consecutivos. & Correcto \\
+Emulación NES, SNES y GBA & Abrir un juego de cada sistema desde el menú y jugarlo con el gamepad. & Correcto \\
+Uso solo con gamepad & Navegar, jugar, salir y apagar sin otro periférico. & Correcto \\
+Salida del juego & Pulsación corta del botón Xbox durante un juego. & Regresa al menú \\
+Apagado & Pulsación de 3 s del botón Xbox y opción de apagar en el menú. & Apaga el sistema \\
+Control conectado después del arranque & Conectar el gamepad con el menú ya abierto. & Lo reconoce \\
+Corte de energía & Desconectar la fuente con el sistema funcionando y volver a encender. & Arranca con normalidad \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+\item \textbf{Video de demostración:} \url{https://youtu.be/Z3YAnkHUAS4}
+\item \textbf{Repositorio:} \url{https://github.com/andairaSan/Fundamentos-de-Sistemas-Embebidos/tree/Proyecto_Final}
+\end{itemize}
+
+
+\section{Solución de problemas}
+
+\begin{table}[H]
+\centering
+\renewcommand{\arraystretch}{1.4}
+\caption{Problemas encontrados y soluciones.}
+\label{tab:problemas}
+\begin{tabular}{p{0.25\textwidth} p{0.3\textwidth} >{\raggedright\arraybackslash}p{0.35\textwidth}} 
+\toprule
+\multicolumn{1}{c}{\textbf{Problema}} & \multicolumn{1}{c}{\textbf{Causa}} & \multicolumn{1}{c}{\textbf{Solución}} \\ % <--- Centra los tres encabezados
+\midrule
+\texttt{PermissionError} al escribir en \texttt{/run/consola} & La carpeta no existía o no pertenecía al usuario del servicio. & Se agregó \texttt{RuntimeDirectory=consola} a la unidad de systemd. \\
+El menú no encontraba Mednafen & Debian instala los juegos en \texttt{/usr/games}, que no estaba en el \texttt{PATH} del servicio. & Se definió el \texttt{PATH} con \texttt{Environment=} en la unidad. \\
+El gamepad no se detectaba al arrancar & Pygame leyó la lista de controles antes de que el kernel registrara el USB. & Se volvió a explorar la lista al recibir los eventos de conexión o desconexión y después de cada juego. \\
+Aparecían mensajes de texto sobre el menú & La terminal \texttt{tty1} y la salida de los programas compartían la pantalla. & Se usó \texttt{Conflicts=getty@tty1.service}, se envió la salida al diario y se añadieron opciones silenciosas en \texttt{cmdline.txt}. \\
+Pantalla negra al volver de un juego & Mednafen todavía no había liberado el dispositivo DRM. & Se agregó un ciclo de reintentos al recrear la pantalla. \\
+La introducción fallaba o no se veía & mpv se iniciaba antes de que existiera el dispositivo de video. & \texttt{arranque.sh} espera a \texttt{/dev/dri/card*} y limita el video con \texttt{timeout}. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Conclusión}
+Durante la elaboración del proyecto se aplicó la administración de servicios con systemd, lo que permitió que la consola arrancara sola sin sesión de usuario y que se reiniciara ante una falla. Se implementó la comunicación entre procesos mediante archivos de estado y señales, lo que mantuvo a los módulos desacoplados así mismo se leyeron dispositivos de entrada directamente con evdev, lo que hizo posible un atajo del gamepad que funciona aunque el menú no tenga la "pantalla" y se manejó mediante KMS/DRM, entendiendo que un solo proceso puede controlar la salida de video a la vez y que el menú, mpv y el emulador deben cederse (por turnos) la pantalla de manera ordenada.
+
+Se decidió que lo más útil fue separar la consola en procesos pequeños e independientes con una relación entre ellos, esta decisión no permitió trabajar en paralelo es decir cada una con su módulo sin depender del código de la otra más que por esa relación de archivos y señales. También dio que una falla en un módulo no detuviera al resto así si el importador de USB se cae, el menú sigue funcionando y si los atajos se reinician y lo que se este jugando no se interrumpe.
+
+Los aprendizajes durante este proyecto fueron bastantes, uno de ellos es que la mayor parte de los problemas no estuvo en el código de la aplicación si no en el orden de arranque del sistema. La pantalla, el control y el entorno de systemd no están listos al mismo tiempo y un programa que si funciona al ejecutarse "a mano" puede fallar cuando lo inicia el servicio porque no tiene el mismo \texttt{PATH} ni los mismos permisos ni los mismos dispositivos disponibles. La solución fue en que cada módulo espere o reintente en lugar de suponer que todo existe desde el inicio como ocurre cuando espera el dispositivo de video en el arranque, el reintento al recuperar la pantalla después de un juego y la búsqueda constante del gamepad.
+
+También probar el sistema completo en la tarjeta (para comprobar que funcionara y poder avanzar)  y no solo cada parte por separado así en los reinicios repetidos como la conexión del control después del arranque y el corte de energía mostraron fallas que no aparecían durante el desarrollo, pero se pudo solucionar con el uso de otra funte de poder.
+
+
+
+\section{Cuestionario}
+\begin{enumerate}
+\item ¿Por qué el atajo del botón Xbox es un proceso aparte y no parte del menú?\\
+Porque mientras se está el menú no tiene la pantalla y no recibe eventos del control. Entonces un proceso independiente que lee directamente el dispositivo evdev sigue activo en todos los estados y puede cerrar el emulador.
+\item ¿Para qué sirve \texttt{RuntimeDirectory} en la unidad de systemd?\\
+Para que systemd cree la carpeta \texttt{/run/consola} con los permisos del servicio cada vez que se arranque, ahí se guardan los archivos de estado que desaparecen al apagar.
+
+\item ¿Por qué se envía \texttt{SIGTERM} y no \texttt{SIGKILL} para cerrar el emulador?\\
+\texttt{SIGTERM} hace que Mednafen termine de forma ordenada y guarde su configuración y \texttt{SIGKILL} se reserva como último recurso si no responde en los 3 s.
+\item ¿Por qué solo un proceso puede usar la pantalla a la vez?\\
+Porque Pygame, mpv y Mednafen trabajan directamente sobre KMS/DRM y el kernel tiene el control de la salida de video a un solo proceso por eso el menú libera la pantalla antes de lanzar el emulador y la recupera después.
+\end{enumerate}
+
+\renewcommand{\refname}{Bibliografía}
+\begin{thebibliography}{99}
+\bibitem{rpi3} Raspberry Pi Ltd, ``Raspberry Pi 3 Model B,'' raspberrypi.com. [En línea]. Disponible: \url{https://www.raspberrypi.com/products/raspberry-pi-3-model-b/} (consultado: 12/11/2026).
+\bibitem{rpiconfig} Raspberry Pi Ltd, ``The config.txt file,'' Raspberry Pi Documentation. [En línea]. Disponible: \url{https://www.raspberrypi.com/documentation/computers/config_txt.html} (consultado: 12/11/2026).
+\bibitem{mednafen} Mednafen Team, ``Mednafen Documentation,'' mednafen.github.io. [En línea]. Disponible: \url{https://mednafen.github.io/documentation/} (consultado: 15/11/2026).
+\bibitem{pygame} Pygame Community, ``Pygame Documentation,'' pygame.org. [En línea]. Disponible: \url{https://www.pygame.org/docs/} (consultado: 16/11/2026).
+\bibitem{evdev} T. Marques, ``python-evdev Documentation,'' Read the Docs. [En línea]. Disponible: \url{https://python-evdev.readthedocs.io/} (consultado: 16/11/2026).
+\bibitem{gamepad} The Linux Kernel Organization, ``Linux Gamepad Specification,'' The Linux Kernel Documentation. [En línea]. Disponible: \url{https://docs.kernel.org/input/gamepad.html} (consultado: 15/11/2026).
+\bibitem{drm} The Linux Kernel Organization, ``Kernel Mode Setting (KMS),'' The Linux Kernel Documentation. [En línea]. Disponible: \url{https://docs.kernel.org/gpu/drm-kms.html} (consultado: 16/11/2026).
+\bibitem{mpv} mpv Project, ``mpv Manual,'' mpv.io. [En línea]. Disponible: \url{https://mpv.io/manual/stable/} (consultado: 16/11/2026).
+\bibitem{systemd} systemd Project, ``systemd.service,'' freedesktop.org. [En línea]. Disponible: \url{https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html} (consultado: 17/11/2026).
+\bibitem{signal} M. Kerrisk, ``signal(7) --- Linux manual page,'' The Linux man-pages project. [En línea]. Disponible: \url{https://man7.org/linux/man-pages/man7/signal.7.html} (consultado: 16/11/2026).
+\end{thebibliography}
+
+\end{document}
